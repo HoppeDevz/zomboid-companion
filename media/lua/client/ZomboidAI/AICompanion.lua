@@ -19,6 +19,9 @@ function AICompanion.new(params)
     self.stuckCalls    = 0
     self.lastX         = nil
     self.lastY         = nil
+
+    -- Cross-tick memory table passed to WorldContext.collect each update
+    self.memory        = { trust = self.trust }
     return self
 end
 

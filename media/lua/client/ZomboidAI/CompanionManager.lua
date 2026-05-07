@@ -1,5 +1,6 @@
 require("ZomboidAI/AIConstants")
-local AICompanion = require("ZomboidAI/AICompanion")
+local AICompanion  = require("ZomboidAI/AICompanion")
+local WorldContext = require("ZomboidAI/WorldContext")
 
 local MODDATA_KEY = "ZomboidAI_Companion"
 
@@ -179,6 +180,11 @@ local function updateFollow(companion)
         log("updateFollow: " .. companion.name .. " is dead")
         return
     end
+
+    -- Collect and log world state every update so we can verify data before wiring the FSM
+    companion.memory.trust = companion.trust
+    local ctx = WorldContext.collect(npc, player, companion.memory)
+    log("ctx: " .. WorldContext.format(ctx))
 
     local C  = ZomboidAI.Constants
     local nx = npc:getX()
