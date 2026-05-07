@@ -10,18 +10,18 @@ Simple priority-based state machine. Each tick the engine walks the list top-to-
 |----------|--------|--------------------|
 | 1 (high) | FLEE   | `hordeDetected` OR `injured AND zombieNearby` |
 | 2        | HEAL   | `injured AND npcHasBandage AND NOT zombieNearby` |
-| 3        | COMBAT | `zombieNearby AND NOT hordeDetected` |
+| 3        | COMBAT | `zombieNearby AND NOT hordeDetected AND closestZombieDistance <= 5` |
 | 4        | LOOT   | `NOT zombieNearby AND insideBuilding AND lootNearby` |
-| 5 (low)  | FOLLOW | always true (default fallback) |
+| 5 (low)  | FOLLOW | always true — default fallback, never skipped |
 
 ---
 
 ## State behaviours
 
-### FOLLOW
+### FOLLOW (always active when no higher state can enter)
 - Walk/run toward player, stop at 4 tiles
 - Mirror player sneak state
-- Teleport to player if stuck for 5+ ticks
+- Stuck detection: safety teleport to player after 5 ticks with no position change
 
 ### COMBAT
 - Face nearest zombie
@@ -81,6 +81,14 @@ Only a subset of WorldContext is needed for this first pass:
           ▼                                     │
          FOLLOW  ────────────────────────────── ┘
 ```
+
+---
+
+## Invincibility (Phase 1)
+
+The companion is permanently invincible: `bodyPart:RestoreToFullHealth()` is called on all
+body parts every FSM tick (~1 s). This clears damage, bleeding, and infection.
+Removed in Phase 2 when proper health/morale systems are wired.
 
 ---
 

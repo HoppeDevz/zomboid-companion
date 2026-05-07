@@ -162,6 +162,22 @@ local function createFSM()
     })
 end
 
+-- ─── Invincibility ───────────────────────────────────────────────────────────
+
+-- Restores all body parts to full health every FSM tick.
+-- Effectively makes the companion invincible and immune to infection for Phase 1.
+-- API confirmed: getBodyParts() ISHealthPanel:293, RestoreToFullHealth() ISHealthPanel:296
+local function restoreCompanionHealth(npc)
+    local ok, parts = pcall(function() return npc:getBodyDamage():getBodyParts() end)
+    if not ok or parts == nil then return end
+    for i = 0, parts:size() - 1 do
+        local bp = parts:get(i)
+        if bp ~= nil then
+            pcall(function() bp:RestoreToFullHealth() end)
+        end
+    end
+end
+
 -- ─── Tick ─────────────────────────────────────────────────────────────────────
 
 local function onTick()
@@ -193,6 +209,8 @@ local function onTick()
     local player    = getPlayer()
 
     if npc == nil or player == nil or not npc:isAlive() then return end
+
+    restoreCompanionHealth(npc)
 
     companion.memory.trust = companion.trust
     local ctx = WorldContext.collect(npc, player, companion.memory)
