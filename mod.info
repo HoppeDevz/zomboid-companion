@@ -1,0 +1,6 @@
+name=Zomboid Companion
+id=ZomboidCompanion
+description=An AI companion powered by Player2. Follows you, reacts to the world, and speaks through an LLM.
+url=
+modversion=1.0
+pzversion=41.78.16
