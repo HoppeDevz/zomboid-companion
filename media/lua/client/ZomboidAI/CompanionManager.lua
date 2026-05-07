@@ -1,6 +1,12 @@
 require("ZomboidAI/AIConstants")
-local AICompanion  = require("ZomboidAI/AICompanion")
-local WorldContext = require("ZomboidAI/WorldContext")
+local AICompanion    = require("ZomboidAI/AICompanion")
+local AIStateMachine = require("ZomboidAI/AIStateMachine")
+local WorldContext   = require("ZomboidAI/WorldContext")
+local FollowState    = require("ZomboidAI/States/FollowState")
+local FleeState      = require("ZomboidAI/States/FleeState")
+local CombatState    = require("ZomboidAI/States/CombatState")
+local HealState      = require("ZomboidAI/States/HealState")
+local LootState      = require("ZomboidAI/States/LootState")
 
 local MODDATA_KEY = "ZomboidAI_Companion"
 
@@ -18,21 +24,6 @@ end
 
 local function log(msg)
     print("[ZomboidAI] " .. tostring(msg))
-end
-
-local function offsetTowardTarget(npcCoord, targetCoord, offset)
-    if npcCoord > targetCoord then
-        return targetCoord + offset
-    else
-        return targetCoord - offset
-    end
-end
-
-local function distBetween(a, b)
-    local dx = a:getX() - b:getX()
-    local dy = a:getY() - b:getY()
-    local dz = a:getZ() - b:getZ()
-    return math.sqrt(dx*dx + dy*dy + dz*dz*2)
 end
 
 -- ─── Spawn ────────────────────────────────────────────────────────────────────
@@ -108,7 +99,6 @@ local function spawnCompanion(companion)
     npc:setSurname("")
     log("spawnCompanion: NPC flags set (isNPC=" .. tostring(npc:isNPC()) .. ")")
 
-    -- Basic survivability perks
     npc:LevelPerk(Perks.FromString("Strength"))
     npc:LevelPerk(Perks.FromString("Strength"))
     npc:LevelPerk(Perks.FromString("Fitness"))
@@ -159,112 +149,23 @@ local function saveCompanionData(companion)
     log("saveCompanionData: saved '" .. companion.name .. "'")
 end
 
--- ─── Follow ───────────────────────────────────────────────────────────────────
+-- ─── FSM ──────────────────────────────────────────────────────────────────────
 
-local function updateFollow(companion)
-    
-    local npc    = companion.isoPlayer
-    local player = getPlayer()
-
-    if npc == nil then
-        log("updateFollow: isoPlayer is nil, skipping")
-        return
-    end
-
-    if player == nil then
-        log("updateFollow: player is nil, skipping")
-        return
-    end
-
-    if not npc:isAlive() then
-        log("updateFollow: " .. companion.name .. " is dead")
-        return
-    end
-
-    -- Collect and log world state every update so we can verify data before wiring the FSM
-    companion.memory.trust = companion.trust
-    local ctx = WorldContext.collect(npc, player, companion.memory)
-    log("ctx: " .. WorldContext.format(ctx))
-
-    local C  = ZomboidAI.Constants
-    local nx = npc:getX()
-    local ny = npc:getY()
-
-    -- Mirror player sneak state
-    npc:setSneaking(player:isSneaking())
-
-    -- Stuck detection: if we're supposed to be moving but position hasn't changed
-    if companion.lastX == nx and companion.lastY == ny and companion.isForcedMove then
-        companion.stuckCalls = companion.stuckCalls + 1
-        log("updateFollow: stuck " .. companion.stuckCalls .. "/" .. C.STUCK_CALLS ..
-            " at " .. tostring(nx) .. "," .. tostring(ny))
-    else
-        companion.stuckCalls = 0
-    end
-    companion.lastX = nx
-    companion.lastY = ny
-
-    -- Safety teleport next to player when stuck too long
-    if companion.stuckCalls >= C.STUCK_CALLS then
-        log("updateFollow: stuck limit reached, teleporting " .. companion.name)
-        local sq = findSpawnSquare(player)
-        if sq ~= nil then
-            npc:setX(sq:getX())
-            npc:setY(sq:getY())
-            npc:setZ(sq:getZ())
-            log("updateFollow: teleported to " ..
-                tostring(sq:getX()) .. "," .. tostring(sq:getY()))
-        else
-            log("updateFollow: teleport failed — no valid square near player")
-        end
-        companion.stuckCalls   = 0
-        companion.isForcedMove = false
-        return
-    end
-
-    local dist = distBetween(npc, player)
-
-    if dist <= C.FOLLOW_DISTANCE then
-        npc:faceThisObject(player)
-        npc:NPCSetRunning(false)
-        companion.isForcedMove = false
-        return
-    end
-
-    -- Aim for a spot near but not on top of the player
-    local offset  = ZombRand(1, C.FOLLOW_DISTANCE)
-    local targetX = offsetTowardTarget(nx, player:getX(), offset)
-    local targetY = offsetTowardTarget(ny, player:getY(), offset)
-    local targetZ = player:getZ()
-
-    local targetSquare = getCell():getGridSquare(
-        math.floor(targetX), math.floor(targetY), math.floor(targetZ)
-    )
-    if targetSquare == nil then
-        log("updateFollow: target square is nil at " ..
-            tostring(math.floor(targetX)) .. "," .. tostring(math.floor(targetY)))
-        return
-    end
-
-    ISTimedActionQueue.clear(npc)
-
-    local shouldRun = dist > C.RUN_DISTANCE
-    npc:NPCSetRunning(shouldRun)
-    companion.isForcedMove = shouldRun
-
-    log("updateFollow: dist=" .. string.format("%.1f", dist) ..
-        " -> " .. (shouldRun and "RUN" or "WALK") ..
-        " to " .. tostring(math.floor(targetX)) .. "," .. tostring(math.floor(targetY)))
-
-    ISTimedActionQueue.add(ISWalkToTimedAction:new(npc, targetSquare))
-
+local function createFSM()
+    -- Priority order: index 1 is checked first, last is always-true fallback
+    return AIStateMachine.new({
+        FleeState,    -- 1: horde or injured+zombies
+        HealState,    -- 2: injured + bandage + safe
+        CombatState,  -- 3: zombie close by, manageable
+        LootState,    -- 4: safe, inside, loot nearby
+        FollowState,  -- 5: default fallback
+    })
 end
 
 -- ─── Tick ─────────────────────────────────────────────────────────────────────
 
 local function onTick()
 
-    -- Wait a short delay after OnGameStart before spawning so the world is ready
     if manager.spawnCountdown ~= nil then
         manager.spawnCountdown = manager.spawnCountdown - 1
         if manager.spawnCountdown <= 0 then
@@ -287,8 +188,18 @@ local function onTick()
     manager.tickCount = manager.tickCount + 1
     if manager.tickCount % ZomboidAI.Constants.UPDATE_TICKS ~= 0 then return end
 
-    updateFollow(manager.companion)
-    
+    local companion = manager.companion
+    local npc       = companion.isoPlayer
+    local player    = getPlayer()
+
+    if npc == nil or player == nil or not npc:isAlive() then return end
+
+    companion.memory.trust = companion.trust
+    local ctx = WorldContext.collect(npc, player, companion.memory)
+    log("ctx: " .. WorldContext.format(ctx))
+
+    companion.fsm:update(companion, npc, player, ctx)
+
 end
 
 -- ─── Init ─────────────────────────────────────────────────────────────────────
@@ -313,7 +224,8 @@ local function onGameStart()
         log("onGameStart: first run — using default companion 'Maya'")
     end
 
-    manager.companion      = AICompanion.new(params)
+    manager.companion     = AICompanion.new(params)
+    manager.companion.fsm = createFSM()
     manager.spawnCountdown = ZomboidAI.Constants.SPAWN_DELAY_TICKS
     log("onGameStart: spawn queued in " ..
         tostring(ZomboidAI.Constants.SPAWN_DELAY_TICKS) .. " ticks")
