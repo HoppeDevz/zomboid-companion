@@ -37,9 +37,10 @@ Simple priority-based state machine. Each tick the engine walks the list top-to-
 - Exit when `NOT injured`
 
 ### LOOT
-- Move to nearest non-empty container
-- Pick up food and bandages only
-- Exit when `NOT lootNearby` or `zombieNearby`
+- Scans nearby squares (radius 5) for containers holding food or bandages
+- Queues `ISWalkToTimedAction` → `ISInventoryTransferAction` for the closest wanted item
+- 3-update-cycle cooldown between grabs to let actions complete
+- Exits automatically when `lootNearby` flips false or `zombieNearby`
 
 ---
 

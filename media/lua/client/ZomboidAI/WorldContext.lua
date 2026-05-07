@@ -142,6 +142,15 @@ local function invHasAmmo(inv)
     return false
 end
 
+local function isWantedItem(item)
+    if item:IsFood() then return true end
+    local t = item:getType():lower()
+    return string.find(t, "bandage")   ~= nil
+        or string.find(t, "disinfect") ~= nil
+        or string.find(t, "plaster")   ~= nil
+        or string.find(t, "suture")    ~= nil
+end
+
 local function hasLootNear(isoObj, radius)
     local ox = math.floor(isoObj:getX())
     local oy = math.floor(isoObj:getY())
@@ -156,7 +165,13 @@ local function hasLootNear(isoObj, radius)
                     if obj ~= nil then
                         local container = obj:getContainer()
                         if container ~= nil and not container:isEmpty() then
-                            return true
+                            local items = container:getItems()
+                            for j = 0, items:size() - 1 do
+                                local item = items:get(j)
+                                if item ~= nil and isWantedItem(item) then
+                                    return true
+                                end
+                            end
                         end
                     end
                 end
@@ -341,10 +356,10 @@ end
 
 function WorldContext.format(ctx)
     return string.format(
-        "[P] dist=%.1f HP=%.0f%% bleed=%s run=%s cbt=%s in=%s slp=%s veh=%s | " ..
+        "[P] dist=%.1f HP=%.0f%% bleed=%s run=%s cbt=%s pIn=%s slp=%s veh=%s | " ..
         "[Z] n=%d cls=%.1f horde=%s hit=%s | " ..
-        "[E] in=%s safe=%s night=%s rain=%s room=%s lt=%.2f | " ..
-        "[N] food=%s band=%s loot=%s hun=%s thr=%s trd=%s pan=%s inj=%s inf=%s ammo=%s wpn=%.0f%% | " ..
+        "[E] safe=%s night=%s rain=%s room=%s lt=%.2f | " ..
+        "[N] in=%s food=%s band=%s loot=%s hun=%s thr=%s trd=%s pan=%s inj=%s inf=%s ammo=%s wpn=%.0f%% | " ..
         "[M] enemy=%d cmd=%s dmg=%s cTO=%d trust=%s",
         ctx.playerDistance, ctx.playerHealth * 100,
         tostring(ctx.playerBleeding), tostring(ctx.playerRunning),
@@ -352,9 +367,10 @@ function WorldContext.format(ctx)
         tostring(ctx.playerSleeping), tostring(ctx.playerVehicle),
         ctx.zombieCount, ctx.closestZombieDistance,
         tostring(ctx.hordeDetected), tostring(ctx.beingAttacked),
-        tostring(ctx.insideBuilding), tostring(ctx.insideSafehouse),
+        tostring(ctx.insideSafehouse),
         tostring(ctx.nightTime), tostring(ctx.raining),
         ctx.roomType, ctx.lightLevel,
+        tostring(ctx.insideBuilding),
         tostring(ctx.npcHasFood), tostring(ctx.npcHasBandage),
         tostring(ctx.lootNearby), tostring(ctx.hungry),
         tostring(ctx.thirsty), tostring(ctx.tired), tostring(ctx.panic),
